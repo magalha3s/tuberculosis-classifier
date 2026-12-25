@@ -1,0 +1,18 @@
+{
+    "python.analysis.extraPaths": [
+        "${workspaceFolder}"
+    ],
+    "python.analysis.autoSearchPaths": true,
+    "python.terminal.useEnvFile": true,
+
+    "files.exclude": {
+        "**/.venv": true,
+        "**/__pycache__": true,
+        "**/__init__.py": true
+    },
+    "search.exclude": {
+        "**/.venv": true,
+        "**/__pycache__": true
+    }
+
+}

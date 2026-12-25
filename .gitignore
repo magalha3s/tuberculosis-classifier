@@ -1,0 +1,9 @@
+# venv and cache
+.venv/
+__pycache__/
+
+# test files
+*test*
+
+# .env
+*.env

@@ -1,0 +1,15 @@
+# ML model
+torch 
+torchvision 
+torchxrayvision
+torchmetrics
+torchcodec
+mlflow
+
+# Data and plotting
+python-dotenv
+matplotlib 
+numpy 
+pandas 
+Pillow
+rich
