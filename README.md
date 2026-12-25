@@ -6,10 +6,13 @@ TC Classifier fine-tunes a TorchXRayVision `densenet121-res224-chex` model for b
 
 ## Requirements
 
-- Python
-- PyTorch and TorchVision
+- Python 3.10 or newer
+- PyTorch and torchvision
 - TorchXRayVision
-- CUDA is optional; the training script automatically uses CUDA when available
+- TorchCodec
+- MLflow
+- Pandas and python-dotenv
+- CUDA is optional; the entry point selects CUDA automatically when it is available
 
 Install the Python dependencies:
 
@@ -63,10 +66,10 @@ No split-generation utility is included in this repository.
 
 ## Configuration
 
-Run training from the repository root. Copy the environment template:
+Run training from the repository root. Create a local environment file named `paths.env`:
 
 ```bash
-cp .assets/example.env paths.env
+touch paths.env
 ```
 
 Set the three Shenzhen paths in `paths.env`:
@@ -77,7 +80,7 @@ shenzen_csv="/absolute/path/to/dataset.csv"
 shenzen_images="/absolute/path/to/images"
 ```
 
-`paths.env` is loaded automatically by `src/train.py` and is ignored by Git.
+Python-dotenv loads `paths.env` automatically through `src/train.py`. Files ending in `.env` are ignored by Git.
 
 ## Training
 
@@ -89,43 +92,45 @@ python src/train.py
 
 The script uses:
 
-- Batch size: `32`
-- Optimizer: Adam
-- Learning rate: `0.001`
-- Maximum patience loop: `5`
-- Validation-loss neighborhood delta: `0.005`
-- Binary cross-entropy with logits
-- 100 candidate thresholds from `0.0` to `1.0`
+- Batch size: `64`
+- Declared learning rate: `0.001`
+- Declared early-stopping patience: `5`
+- Declared validation-loss neighborhood delta: `0.001`
+- CUDA device selection with float32 and mixed-precision mode constants
+- MLflow SQLite tracking at `sqlite:///mlflow.db`
+- MLflow experiment name: `tc_train`
 
-For every inner fold, the script creates a fresh model, trains the `1024 -> 1` classifier head, evaluates validation loss and sensitivity/specificity at each threshold, and evaluates the selected checkpoint on the test fold.
+The script loads the preprocessed frame into memory and creates a preloaded training, validation, and test dataset for every inner fold. It supports linear (`1024 -> 1`) and dropout (`1024 -> 512 -> 1`) classifier heads through `get_model()`.
+
+The repository also contains epoch, training, evaluation, and metric helpers. The current `src/train.py` entry point prepares the split DataLoaders and MLflow runs; it does not yet invoke the epoch loop to execute model training.
 
 ## Outputs
 
-The script creates these files in the current working directory:
+The entry point configures MLflow and starts a run named `Fold <outer><inner>` for every nested split. Set a writable MLflow database location before running, or change `mlflow.set_tracking_uri()` in `src/train.py`.
 
-- `raw_log.csv`: training and validation metrics for each epoch
-- `main_log.csv`: test metrics for each completed fold
-- `winner.pkl`: the highest-performing model, its threshold, and `sp_value`
-
-If `raw_log.csv` or `main_log.csv` already exists, the tracker asks before overwriting it. The winner is serialized with Python `pickle`; load it only from a trusted source.
+Training utilities also provide sensitivity, specificity, SP value, ROC storage, image preloading, split sampling, and float32/bfloat16/float16 training and evaluation steps.
 
 ## Project structure
 
 ```text
 .
-├── .assets/example.env               # Environment-variable template
+├── .vscode/settings.json             # Workspace settings
+├── .gitignore                        # Ignored environments, caches, and test files
 ├── requirements.txt                  # Python package dependencies
 ├── src/
 │   ├── train.py                      # Training loop, evaluation, and hyperparameters
-│   ├── tracker.py                    # CSV metric logging
-│   ├── datasets/
-│   │   └── kfold.py                  # PyTorch datasets for nested splits
-│   ├── transforms/
-│   │   └── densenet121.py            # 224 x 224 grayscale normalization transform
+│   ├── engine/
+│   │   ├── epoch.py                  # Epoch orchestration
+│   │   ├── metrics.py                # Threshold, sensitivity, specificity, SP, and ROC metrics
+│   │   ├── datasets/
+│   │   │   └── kfold.py              # Preloaded and disk-backed split datasets
+│   │   └── step/
+│   │       ├── train.py              # Batched training step
+│   │       └── evaluate.py           # Inference and loss evaluation step
 │   └── utils/
-│       ├── helper_functions.py       # Environment, model, and split helpers
-│       ├── metrics.py                # Sensitivity, specificity, and SP metrics
-│       └── preload.py                # In-memory image loading
+│       ├── helper_functions.py       # Environment, model, split, seed, and preload helpers
+│       └── transforms/
+│           └── densenet121.py        # 224 x 224 DenseNet normalization transform
 └── README.md
 ```
 
