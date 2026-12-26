@@ -18,7 +18,7 @@ from torchcodec.decoders._image_decoders import decode_image
 logger = logging.getLogger(__name__)
 
 
-def preload_images(
+def image_preload(
     csv_path: str | Path,
     img_folder: str | Path,
     transform: v2.Compose | v2.Transform | None = None,
