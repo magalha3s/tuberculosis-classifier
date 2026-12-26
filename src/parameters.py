@@ -1,8 +1,8 @@
 from typing import Literal, overload
 
-# parameters
+from torch.cuda import is_available
 
-parameters_dict: dict[str, float | int]
+parameters_dict: dict[str, float | int | Literal["cuda", "cpu"] | bool]
 
 parameters_dict = {
     "lr": 0.001,
@@ -10,13 +10,9 @@ parameters_dict = {
     "epochs": 30,
     "patience": 5,
     "delta": 0.001,
+    "device": "cuda" if is_available() else "cpu",
+    "amp": True,
 }
-
-lr = 0.001
-batch_size = 64
-epochs = 30
-patience = 5
-delta = 0.001
 
 
 @overload
@@ -39,9 +35,21 @@ def get_param(key: Literal["delta"]) -> float: ...
 def get_param(key: Literal["lr"]) -> float: ...
 
 
+@overload
+def get_param(key: Literal["device"]) -> Literal["cuda", "cpu"]: ...
+
+
+@overload
+def get_param(key: Literal["amp"]) -> bool: ...
+
+
 def get_param(
-    key: Literal["epochs", "batch_size", "patience", "delta", "lr"],
-) -> int | float:
+    key: Literal["epochs", "batch_size", "patience", "delta", "lr", "device", "amp"],
+) -> int | float | Literal["cuda", "cpu"] | bool:
+    """
+    This function is dedicated to manage training hyperparameters in a centralized way, this  avoids needing to declare these
+    parameters manually in similar training files.
+    """
 
     if key not in parameters_dict:
         raise KeyError
