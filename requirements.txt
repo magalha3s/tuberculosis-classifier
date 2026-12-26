@@ -8,8 +8,5 @@ mlflow
 
 # Data and plotting
 python-dotenv
-matplotlib 
 numpy 
-pandas 
-Pillow
-rich
+pandas
