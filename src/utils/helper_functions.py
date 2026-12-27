@@ -16,6 +16,7 @@ Index: TypeAlias = tuple[int, int]
 import os
 import pickle
 import random
+from copy import deepcopy
 from pathlib import Path
 
 import torch
@@ -162,9 +163,9 @@ def sample_splits(
     for _ in range(size):
         key = random.choice(list(splits_dict.keys()))
 
-        sample.append(splits_dict.pop(key))
+        sample.append((key, splits_dict.pop(key)))
 
-        # avoid training split colision
+        # avoid training set colision.
         i, j = key
 
         if j >= i:
@@ -197,4 +198,41 @@ def get_env(name: str) -> tuple[str, str, str]:
     if image_path is None:
         raise RuntimeError("image variable not found")
 
-    return splits_path, image_path, csv_path
+    return splits_path, csv_path, image_path
+
+
+def get_metrics(
+    epochs: int,
+) -> dict[int, dict[str, float]]:
+    metrics = {
+        "loss_train": 0.0,
+        "loss_val": 0.0,
+        "sensitivity_val": 0.0,
+        "specificity_val": 0.0,
+        "sum_product_val": 0.0,
+    }
+
+    metrics_per_batch = {}
+
+    for epoch in range(epochs):
+        metrics_per_batch[epoch] = deepcopy(metrics)
+
+    return metrics_per_batch
+
+def get_test_metrics() -> dict[str, float]:
+    metrics = {
+        "loss_test": 0.0,
+        "sensitivity_test": 0.0,
+        "specificity_test": 0.0,
+        "sum_product_test": 0.0,
+    }
+
+    return metrics
+
+
+def avg_metrics(metrics: dict[str, float], size: int) -> None:
+    """Avarege a metrics dict for a factor 'size', intended to use with a
+    dict that accumulates values.
+    """
+    for key, value in metrics.items():
+        metrics[key] = value / size
