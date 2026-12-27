@@ -5,18 +5,18 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from typing import Literal
 
-    import torch
+    from torch import Tensor
 
+import torch
 from numpy import linspace
 from torchmetrics.classification import BinaryRecall as BinarySensitivity
 from torchmetrics.classification import BinarySpecificity
 
 
-class ClassificationMetric:
+class MedicalMetricThreshold:
     thresholds: list[float]
     sensitivity_metric: dict[int, BinarySensitivity]
     specificity_metric: dict[int, BinarySpecificity]
-    checkpoint: dict[Literal["threshold", "sensitivity", "specificity", "sum_product"], float]
 
     def __init__(
         self,
@@ -26,7 +26,7 @@ class ClassificationMetric:
         thresholds: int = 30,
     ) -> None:
         """
-        Collection of usefull metrics for classification problems.
+        Collection of usefull metrics with threshold search.
 
         Args
         ----------
@@ -58,12 +58,51 @@ class ClassificationMetric:
                 device
             )
 
-        self.checkpoint = {
-            "threshold": 0.0,
-            "sensitivity": 0.0,
-            "specificity": 0.0,
-            "sum_product": 0.0,
-        }
+        self.device = device
+
+    def update(self, y_pred: Tensor, y_target: Tensor) -> None:
+        """Update metrics related to sum-product"""
+
+        for index in self.sensitivity_metric:
+            self.sensitivity_metric[index].update(preds=y_pred, target=y_target)
+
+            self.specificity_metric[index].update(preds=y_pred, target=y_target)
+
+    def compute(
+        self,
+    ) -> tuple[Tensor, Tensor, Tensor, float]:
+        checkpoint_sensitivity = torch.tensor(0, device=self.device, dtype=torch.float)
+
+        checkpoint_specificity = torch.tensor(0, device=self.device, dtype=torch.float)
+
+        checkpoint_sum_product = torch.tensor(0, device=self.device, dtype=torch.float)
+
+        checkpoint_threshold = 0.0
+
+        for index in self.sensitivity_metric:
+            sensitivity = self.sensitivity_metric[index].compute()
+
+            specificity = self.specificity_metric[index].compute()
+
+            sum_product = (((sensitivity + specificity) / 2) ** (0.5)) * (
+                (sensitivity * specificity) ** 0.25
+            )
+
+            if sum_product > checkpoint_sum_product:
+                checkpoint_sensitivity = sensitivity
+
+                checkpoint_specificity = specificity
+
+                checkpoint_sum_product = sum_product
+
+                checkpoint_threshold = self.thresholds[index]
+
+        return (
+            checkpoint_sensitivity,
+            checkpoint_specificity,
+            checkpoint_sum_product,
+            checkpoint_threshold,
+        )
 
     def reset(self) -> None:
         """Reset all metrics states to their default value"""
@@ -73,39 +112,71 @@ class ClassificationMetric:
 
             self.specificity_metric[index].reset()
 
-        for metric in self.checkpoint:
-            self.checkpoint[metric] = 0.0
+    def __repr__(self) -> str:
+        return f"MedicalMetricThreshold(device='{self.device}', search_range({self.thresholds[0]:.1f},{self.thresholds[-1]:.1f}), thresholds={len(self.thresholds) - 1})"
+
+
+class MedicalMetric:
+    threshold: float
+    sensitivity_metric: BinarySensitivity
+    specificity_metric: BinarySpecificity
+
+    def __init__(
+        self,
+        threshold: float,
+        device: Literal["cuda", "cpu"],
+    ) -> None:
+        """
+        Collection of usefull metrics for classification problems (single threshold).
+
+        Args
+        ----------
+        threshold: float
+            Threshold to use in metrics.
+
+        device : "cuda" or "cpu"
+            Where to store metrics
+        """
+
+        if not (0 <= threshold <= 1):
+            raise ValueError(f"invalid threshold {threshold}")
+
+        self.sensitivity_metric = BinarySensitivity(threshold=threshold).to(device)
+
+        self.specificity_metric = BinarySpecificity(threshold=threshold).to(device)
+
+        self.threshold = threshold
+
+        self.device = device
 
     def update(self, y_pred: torch.Tensor, y_target: torch.Tensor) -> None:
-        """Update metrics related to sum-product"""
+        """Update state with predictions and targets"""
 
-        for index in self.sensitivity_metric:
-            self.sensitivity_metric[index].update(preds=y_pred, target=y_target)
+        self.sensitivity_metric.update(preds=y_pred, target=y_target)
 
-            self.specificity_metric[index].update(preds=y_pred, target=y_target)
+        self.specificity_metric.update(preds=y_pred, target=y_target)
 
-    def compute(self) -> dict[Literal["threshold", "sensitivity", "specificity", "sum_product"], float]:
-        for index in self.sensitivity_metric:
-            sensitivity = self.sensitivity_metric[index].compute().item()
+    def compute(
+        self,
+    ) -> tuple[Tensor, Tensor, Tensor]:
+        """Compute metrics and return sensitivity, specificity and sum-product"""
 
-            specificity = self.specificity_metric[index].compute().item()
+        sensitivity = self.sensitivity_metric.compute()
 
-            sum_product = (((sensitivity + specificity) / 2) ** (0.5)) * (
-                (sensitivity * specificity) ** 0.25
-            )
+        specificity = self.specificity_metric.compute()
 
-            if sum_product > self.checkpoint["sum_product"]:
-                self.checkpoint["threshold"] = self.thresholds[index]
-                self.checkpoint["sensitivity"] = sensitivity
-                self.checkpoint["specificity"] = specificity
-                self.checkpoint["sum_product"] = sum_product
+        sum_product = (((sensitivity + specificity) / 2) ** (0.5)) * (
+            (sensitivity * specificity) ** 0.25
+        )
 
-        return self.checkpoint
+        return sensitivity, specificity, sum_product
 
-    def __getitem__(
-        self, key: Literal["threshold", "sensitivity", "specificity", "sum_product"]
-    ) -> float:
-        if key not in self.checkpoint:
-            raise KeyError
+    def reset(self) -> None:
+        """Reset metric state variables to their default value."""
 
-        return self.checkpoint[key]
+        self.sensitivity_metric.reset()
+
+        self.specificity_metric.reset()
+
+    def __repr__(self) -> str:
+        return f"MedicalMetric(device='{self.device}', threshold={self.threshold})"
