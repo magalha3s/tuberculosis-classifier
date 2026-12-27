@@ -5,20 +5,13 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from typing import Any, Literal
 
-    from metrics import Metric
+    from torch import Tensor
     from torch.utils.data import DataLoader
     from torchxrayvision.models import DenseNet
-
-
-import logging
 
 import torch
 from step.evaluate import evaluate_step
 from step.train import train_step
-
-logging.basicConfig(
-    level=logging.DEBUG, format="%(asctime)s - %(levelname)s - %(message)s"
-)
 
 
 def epoch_step(
@@ -27,23 +20,57 @@ def epoch_step(
     criterion: Any,
     train_dataloader: DataLoader,
     validation_dataloader: DataLoader,
-    measure: Metric,
-    batch_norm: bool,
+    batch_norm_freeze: bool,
     device: Literal["cuda", "cpu"],
     train_precision: Literal["f32", "bf16", "f16"] | None = None,
     validation_precision: Literal["f32", "bf16", "f16"] | None = None,
     grad_scaler: torch.amp.GradScaler | None = None,
-) -> dict[str, float]:
+) -> tuple[Tensor, Tensor, Tensor, Tensor]:
+    """
+    Perform a epoch step.
 
-    metrics_dict: dict[str, float]
+    Args
+    ----------
+    model : DenseNet
+        Instance of the DenseNet() class from torchxrayvision library.
 
-    metrics_dict = {
-        "train_loss": 0.0,
-        "validation_loss": 0.0,
-        "validation_sensitivity": 0.0,
-        "validation_specificity": 0.0,
-        "validation_sp": 0.0,
-    }
+    optimizer: torch.optim.Optimizer,
+        Torch compatible optimizer.
+
+    criterion: Any
+        Torch compatible loss function.
+
+    train_dataloader: DataLoader
+        Torch compatible DataLoader used in training.
+
+    validation_dataloader: DataLoader
+        Torch compatible DataLoader in validation.
+
+    batch_norm_freeze: bool
+        Make BatchNorm layers stay in evaluation mode during training (intended for fine tuning classifier layer).
+
+    device: "cuda" or "cpu"
+        Default device for torch operations.
+
+    train_precision: "f32" or "bf16" or "f16"
+        Controls AMP usage in training, f32 make operations with default torch.float32,
+        set to bf16 to enable AMP with torch.bfloat16 and f16 to set AMP with torch.float16
+        (f16 mode requires gradient scaler).
+
+    validation_precision: "f32" or "bf16" or "f16"
+        Controls AMP usage in validation, f32 make operations with default torch.float32,
+        set to bf16 to enable AMP with torch.bfloat16 and f16 to set AMP with torch.float16
+        (f16 mode requires gradient scaler).
+
+    grad_scaler: torch.amp.GradScaler or None
+        Required if "f16" precision is selected in train_precision.
+
+    Return
+    ----------
+    loss_train_sum, loss_val_sum , y_pred_val, y_target_val: torch.Tensor
+        Detached values obtained during training and validation (loss_train_sum and loss_val_sum are the sum of all model input losses).
+        The calcule of indiviual metrics is responsability of the training loop.
+    """
 
     if train_precision is None:
         train_precision = "f32"
@@ -51,44 +78,49 @@ def epoch_step(
     if validation_precision is None:
         validation_precision = "f32"
 
-    for X_train, y_train in train_dataloader:
-        X_train = X_train.to(device, non_blocking=True)
-        y_train = y_train.to(device, non_blocking=True)
+    loss_train_sum = torch.tensor(0, device=device, dtype=torch.float)
 
-        batch_loss = train_step(
+    loss_val_sum = torch.tensor(0, device=device, dtype=torch.float)
+
+    y_pred_val = torch.tensor([], device=device, dtype=torch.float)
+
+    y_target_val = torch.tensor([], device=device, dtype=torch.float)
+
+    for X_train_batch, y_train_batch in train_dataloader:
+        X_train_batch = X_train_batch.to(device, non_blocking=True)
+        y_train_batch = y_train_batch.to(device, non_blocking=True)
+
+        batch_loss_train = train_step(
             model=model,
             optimizer=optimizer,
             criterion=criterion,
-            X=X_train,
-            y=y_train,
-            batch_norm=batch_norm,
+            X=X_train_batch,
+            y=y_train_batch,
+            batch_norm_freeze=batch_norm_freeze,
             device=device,
             precision=train_precision,
             grad_scaler=grad_scaler,
         )
 
-    metrics_dict["train_loss"] = 0
+        loss_train_sum += batch_loss_train.detach() * X_train_batch.size(dim=0)
 
-    measure.reset()
+    for X_val_batch, y_val_batch in validation_dataloader:
+        X_val_batch = X_val_batch.to(device, non_blocking=True)
+        y_val_batch = y_val_batch.to(device, non_blocking=True)
 
-    for X_validation, y_validation in validation_dataloader:
-        X_validation = X_validation.to(device, non_blocking=True)
-        y_validation = y_validation.to(device, non_blocking=True)
-
-        evaluate_step(
+        loss_val_batch, pred_val_batch = evaluate_step(
             model=model,
             criterion=criterion,
-            X=X_validation,
-            y=y_validation,
+            X=X_val_batch,
+            y=y_val_batch,
             device=device,
             precision=validation_precision,
         )
 
-    metrics_dict["validation_loss"] = 0
-    metrics_dict["validation_sensitivity"] = 0
-    metrics_dict["validation_specificity"] = 0
-    metrics_dict["validation_sp"] = 0
+        loss_val_sum += loss_val_batch.detach() * X_val_batch.size(dim=0)
 
-    measure.reset()
+        y_target_val = torch.cat((y_target_val, y_val_batch.detach()))
 
-    return metrics_dict
+        y_pred_val = torch.cat((y_pred_val, pred_val_batch.detach()))
+
+    return loss_train_sum, loss_val_sum, y_pred_val, y_target_val

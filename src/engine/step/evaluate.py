@@ -7,15 +7,7 @@ if TYPE_CHECKING:
 
     from torchxrayvision.models import DenseNet
 
-import logging
-
 import torch
-
-logging.basicConfig(
-    level=logging.DEBUG, format="%(asctime)s - %(levelname)s - %(message)s"
-)
-
-logger = logging.getLogger(__name__)
 
 
 @torch.inference_mode()
@@ -85,8 +77,6 @@ def evaluate_step(
 
         autocast = True
         autocast_dtype = torch.float16
-
-        logger.warning("usage of float16 can cause innacurate model evaluation")
 
     else:
         raise ValueError(f"invalid precision {precision}")

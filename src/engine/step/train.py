@@ -7,15 +7,7 @@ if TYPE_CHECKING:
 
     from torchxrayvision.models import DenseNet
 
-import logging
-
 import torch
-
-logging.basicConfig(
-    level=logging.DEBUG, format="%(asctime)s - %(levelname)s - %(message)s"
-)
-
-logger = logging.getLogger(__name__)
 
 
 def train_step(
@@ -24,7 +16,7 @@ def train_step(
     criterion: Any,
     X: torch.Tensor,
     y: torch.Tensor,
-    batch_norm: bool,
+    batch_norm_freeze: bool,
     device: Literal["cuda", "cpu"],
     precision: Literal["f32", "bf16", "f16"] = "f32",
     grad_scaler: torch.amp.GradScaler | None = None,
@@ -51,13 +43,16 @@ def train_step(
         Model label tensor with shape: (B). Tensor is expected to already
         be in the correct device.
 
-    batch_norm: bool
-        Controls weather freeze or not BatchNorm layer.
+    batch_norm_freeze: bool
+        Make BatchNorm layers stay in evaluation mode during training (intended for fine tuning classifier layer).
 
     precision: "f32" or "bf16" or "f16"
         Controls AMP usage, f32 make operations with default torch.float32,
         set to bf16 to enable AMP with torch.bfloat16 and f16 to set AMP with torch.float16
         (f16 mode requires gradient scaler).
+
+    grad_scaler: torch.amp.GradScaler or None
+        Required if "f16" precision is selected.
 
     Return
     ----------
@@ -101,14 +96,12 @@ def train_step(
         autocast = True
         autocast_dtype = torch.float16
 
-        logger.warning("usage float16 format can cause instability")
-
     else:
         raise ValueError(f"invalid precision {precision}")
 
     model.train()
 
-    if not batch_norm:
+    if batch_norm_freeze:
         model.features.eval()
 
     with torch.autocast(device_type=device, dtype=autocast_dtype, enabled=autocast):
