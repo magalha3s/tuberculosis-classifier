@@ -72,32 +72,28 @@ def manual_seed(seed: int) -> None:
 
 
 def get_model(
-    apply_sigmoid: bool = False,
-    freeze_backbone: bool = True,
     weights: str | None = "densenet121-res224-chex",
     head: Literal["dropout", "linear"] = "linear",
+    freeze_backbone: bool = True,
 ) -> Generator[xrv.models.DenseNet]:
     """
     Function to setup a generator outputing adapted DenseNet() models
 
     Args
     ----------
-    apply_sigmoid : bool
-        If enabled, apply a sigmoid activation in the model logit output.
-
-    freeze_backbone: bool
-        Option to control if the model backbone will be frozen or not.
-
     weights: str
-        Choose what pretained weights
+        Choose what pretained weights use
 
     head: dropout or linear
         Option to select a specific classifier layer.
 
+    freeze_backbone: bool
+        Option to control if the model backbone will be frozen or not.
+
     Return
     ----------
-    model DenseNet():
-        Instance of the DenseNet() model of torchxrayvision library, adapted for binary classification.
+    model: DenseNet
+        Instance of the DenseNet model of torchxrayvision library, adapted for binary classification.
     """
 
     seed = 1
@@ -111,13 +107,14 @@ def get_model(
             classifier = torch.nn.Sequential(
                 torch.nn.Linear(1024, 512),
                 torch.nn.Dropout(0.2),
+                torch.nn.ReLU(),
                 torch.nn.Linear(512, 1),
             )
 
         else:
             raise RuntimeError(f"invalid value for 'head': {head}")
 
-        model = xrv.models.DenseNet(weights=weights, apply_sigmoid=apply_sigmoid)
+        model = xrv.models.DenseNet(weights=weights, apply_sigmoid=False)
 
         model.op_threshs = None  # type: ignore
 
