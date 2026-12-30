@@ -9,3 +9,14 @@ gray_224 = v2.Compose(
         v2.Lambda(lambda x: x * 2048 - 1024),
     ]
 )
+
+gray_224_aug = v2.Compose(
+    [
+        v2.ToDtype(dtype=torch.uint8),
+        v2.Grayscale(num_output_channels=1),
+        v2.TrivialAugmentWide(),
+        v2.Resize((224, 224), antialias=True),
+        v2.ToDtype(torch.float32, scale=True),
+        v2.Lambda(lambda x: x * 2048 - 1024)
+    ]
+)

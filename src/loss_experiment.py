@@ -15,12 +15,14 @@ from engine.test import test_eval
 from utils import helper_functions, memory
 from utils.transforms.densenet121 import gray_224
 
+torch.set_float32_matmul_precision("high")
+
 params = {
     "batch_size": 32,
     "epochs": 30,
     "lr": 0.001,
     "device": "cuda",
-    "samples": 9,
+    "samples": 18,
 }
 
 load_dotenv()
@@ -31,22 +33,22 @@ frame = memory.image_preload(
 )
 
 loss_list = [
-    torch.nn.BCEWithLogitsLoss(),
-    torch.nn.L1Loss(),
-    torch.nn.SmoothL1Loss(),
-    torch.nn.MSELoss(),
+    torch.nn.BCEWithLogitsLoss,
+    torch.nn.L1Loss,
+    torch.nn.SmoothL1Loss,
+    torch.nn.MSELoss,
 ]
 
 measure = MedicalMetric(threshold=0.5, device=params["device"])
 
-mlflow.set_tracking_uri("sqlite:///mlflow.db")
+mlflow.set_tracking_uri("http://localhost:5000")
 mlflow.set_experiment("Loss Function Performance")
 
-for criterion in loss_list:
+for criterion_cls in loss_list:
 
     model_gen = helper_functions.get_model()
 
-    with mlflow.start_run(run_name=f"{criterion.__name__}") as run:
+    with mlflow.start_run(run_name=f"{criterion_cls.__name__}-AdamW") as run:
         metrics_epoch = helper_functions.get_metrics(epochs=params["epochs"])
         metrics_test = helper_functions.get_test_metrics()
 
@@ -60,6 +62,8 @@ for criterion in loss_list:
             optimizer = torch.optim.AdamW(
                 params=model.classifier.parameters(), lr=params["lr"]
             )
+
+            criterion = criterion_cls()
 
             train_dataset = SplitDatasetPreload(frame=frame, splits=split[0])
 
@@ -107,13 +111,6 @@ for criterion in loss_list:
                     batch_norm_freeze=True,
                     device=params["device"],
                     train_precision="bf16",
-                )
-
-                loss_sum_test, y_pred_test, y_target_test = test_eval(
-                    model=model,
-                    criterion=criterion,
-                    test_dataloader=test_dataloader,
-                    device=params["device"],
                 )
 
                 measure.reset()
