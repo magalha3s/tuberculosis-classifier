@@ -8,3 +8,10 @@ __pycache__/
 
 # .env
 *.env
+
+# database
+*.db
+mlartifacts/
+
+# train scrip
+train.sh

@@ -10,7 +10,8 @@ if TYPE_CHECKING:
     from torchxrayvision.models import DenseNet
 
 import torch
-from step.evaluate import evaluate_step
+
+from .step.evaluate import evaluate_step
 
 
 def test_eval(

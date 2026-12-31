@@ -6,6 +6,7 @@ binary classifier model.
 import mlflow
 import torch
 from dotenv import load_dotenv
+from hasloss import HLinearLoss, HLogLoss, HQuadraticLoss
 from torch.utils.data import DataLoader
 
 from engine.datasets.kfold import SplitDatasetPreload
@@ -15,6 +16,7 @@ from engine.test import test_eval
 from utils import helper_functions, memory
 from utils.transforms.densenet121 import gray_224
 
+from pathlib import Path
 torch.set_float32_matmul_precision("high")
 
 params = {
@@ -22,10 +24,10 @@ params = {
     "epochs": 30,
     "lr": 0.001,
     "device": "cuda",
-    "samples": 18,
+    "samples": 9,
 }
 
-load_dotenv()
+load_dotenv("/home/miguel.magalhaes/Documents/tuberculosis-classifier/paths.env")
 splits_path, csv_path, images_dir = helper_functions.get_env("shenzen")
 
 frame = memory.image_preload(
@@ -37,12 +39,19 @@ loss_list = [
     torch.nn.L1Loss,
     torch.nn.SmoothL1Loss,
     torch.nn.MSELoss,
+    HLogLoss,
+    HLinearLoss,
+    HQuadraticLoss
 ]
 
 measure = MedicalMetric(threshold=0.5, device=params["device"])
 
-mlflow.set_tracking_uri("http://localhost:5000")
-mlflow.set_experiment("Loss Function Performance")
+ROOT = Path(__file__).resolve().parents[1]   # .../tuberculosis-classifier
+mlflow.set_tracking_uri(f"sqlite:///{ROOT / 'mlflow.db'}")
+
+#mlflow.set_tracking_uri("http://localhost:5000")
+mlflow.set_experiment("Loss Function")
+mlflow.enable_system_metrics_logging()
 
 for criterion_cls in loss_list:
 
@@ -57,6 +66,7 @@ for criterion_cls in loss_list:
         for (i, j), split in helper_functions.sample_splits(
             splits_path, size=params["samples"]
         ):
+
             model = next(model_gen).to(params["device"])
 
             optimizer = torch.optim.AdamW(
@@ -101,7 +111,7 @@ for criterion_cls in loss_list:
 
             test_size = len(test_dataset)
 
-            while epoch < params["epochs"]:                
+            while epoch < params["epochs"]:         
                 loss_sum_train, loss_sum_val, y_pred_val, y_target_val = epoch_step(
                     model=model,
                     optimizer=optimizer,

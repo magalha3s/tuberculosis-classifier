@@ -10,8 +10,9 @@ if TYPE_CHECKING:
     from torchxrayvision.models import DenseNet
 
 import torch
-from step.evaluate import evaluate_step
-from step.train import train_step
+
+from .step.evaluate import evaluate_step
+from .step.train import train_step
 
 
 def epoch_step(
